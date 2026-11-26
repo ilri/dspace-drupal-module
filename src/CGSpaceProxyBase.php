@@ -20,14 +20,22 @@ Class CGSpaceProxyBase {
   protected $endpoint;
   protected ClientInterface $httpClient;
   protected ImmutableConfig $configuration;
-  protected LoggerChannelInterface $logger;
+  protected LoggerChannelInterface|LoggerChannelFactoryInterface $logger;
 
-  public function __construct($endpoint, ConfigFactoryInterface $configFactory, ClientInterface $httpClient, LoggerChannelFactoryInterface $loggerFactory) {
+  public function __construct($endpoint, ConfigFactoryInterface $configFactory, ClientInterface $httpClient, LoggerChannelInterface|LoggerChannelFactoryInterface $loggerFactory) {
     $this->configuration = $configFactory->get('cgspace_importer.settings.general');
     $this->endpoint = empty($endpoint)? $this->configuration->get('endpoint') : $endpoint;
     $this->httpClient = $httpClient;
-    $this->logger = $loggerFactory->get('cgspace_importer');
+    $this->logger = $loggerFactory;
+  }
 
+  /**
+   * Direct callers of the 2.0 constructor may still supply a logger factory.
+   */
+  protected function logger(): LoggerChannelInterface {
+    return $this->logger instanceof LoggerChannelFactoryInterface
+      ? $this->logger->get('cgspace_importer')
+      : $this->logger;
   }
 
   public static function create(ContainerInterface $container): static {
@@ -37,7 +45,7 @@ Class CGSpaceProxyBase {
       $configuration->get('endpoint') ?? '',
       $configFactory,
       $container->get('http_client'),
-      $container->get('logger.factory'),
+      $container->get('logger.channel.cgspace_importer'),
     );
   }
 
@@ -79,10 +87,10 @@ Class CGSpaceProxyBase {
     }
     catch (RequestException $ex) {
       if ($ex->hasResponse() && $ex->getResponse()->getStatusCode() == 401) {
-        $this->logger->warning('401 Error while trying to get bitstream URL: @url', ['@url' => $url]);
+        $this->logger()->warning('401 Error while trying to get bitstream URL: @url', ['@url' => $url]);
       }
       else {
-        $this->logger->error('Error getting Item Bitstream: @message', [
+        $this->logger()->error('Error getting Item Bitstream: @message', [
             '@message' => $ex->getMessage()
           ]);
       }
@@ -107,7 +115,7 @@ Class CGSpaceProxyBase {
       ],
       'on_stats' => function (TransferStats $stats) {
         if ($this->configuration->get('debug')) {
-          $this->logger->notice('[@time] CGSpace request to @uri.', [
+          $this->logger()->notice('[@time] CGSpace request to @uri.', [
             '@uri' => $stats->getEffectiveUri(),
             '@time' => $stats->getTransferTime(),
           ]);

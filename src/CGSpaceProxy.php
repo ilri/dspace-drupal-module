@@ -79,7 +79,7 @@ Class CGSpaceProxy extends CGSpaceProxyBase {
       }
     }
     catch(\Exception $ex) {
-      $this->logger->error(
+      $this->logger()->error(
         t("Error getting communities: @message", [
             "@message" => $ex->getMessage(),
           ]
@@ -110,7 +110,7 @@ Class CGSpaceProxy extends CGSpaceProxyBase {
       }
     }
     catch(\Exception $ex) {
-      $this->logger->error(
+      $this->logger()->error(
         t("Error getting sub-communities for community @community: @message", [
             "@community" => $community,
             "@message" => $ex->getMessage(),
@@ -144,7 +144,7 @@ Class CGSpaceProxy extends CGSpaceProxyBase {
       }
     }
     catch(\Exception $ex) {
-      $this->logger->error(
+      $this->logger()->error(
         t("Error getting collections for community @community: @message", [
             "@community" => $community,
             "@message" => $ex->getMessage(),
@@ -177,7 +177,7 @@ Class CGSpaceProxy extends CGSpaceProxyBase {
 
         $result = (string)$community["name"];
       } catch (\Exception $ex) {
-        $this->logger->error(
+        $this->logger()->error(
           t("Error getting name for community @community: @message", [
               "@community" => $community,
               "@message" => $ex->getMessage(),
@@ -248,7 +248,7 @@ Class CGSpaceProxy extends CGSpaceProxyBase {
       return $this->itemDetail($item);
     }
     catch (\Exception $ex) {
-      $this->logger->error('Error getting item @item: @message', [
+      $this->logger()->error('Error getting item @item: @message', [
         '@item' => $item,
         '@message' => $ex->getMessage(),
       ]);

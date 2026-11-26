@@ -4,6 +4,8 @@
 
 Drupal 10.3 or later in the 10.x series, or Drupal 11, with XMLReader and Country 2.1 or later in the 2.x series. The test environments use PHP 8.3, Drupal 10.6.22 with Drush 12.5.3 and Drupal 11.4.13 with Drush 13.8.1. [Country](https://www.drupal.org/project/country)
 
+Release archives omit the development test suite. To run the suite, use a Git checkout of the module and follow the instructions in `tests/README.md`.
+
 ## Installation
 If you're using composer add *ilri/cgspace_importer*
 to your composer.json file under the repositories section.

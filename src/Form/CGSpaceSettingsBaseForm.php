@@ -32,19 +32,10 @@ abstract class CGSpaceSettingsBaseForm extends ConfigFormBase {
   }
 
   public static function create($container): static {
-    $endpoint = $container->get('config.factory')->get(static::SETTINGS)->get('endpoint');
-    if (is_null($endpoint)) {
-      $endpoint = '';
-    }
     return new static(
       $container->get('config.factory'),
       $container->get('config.typed'),
-      new CGSpaceProxy(
-        $endpoint,
-        $container->get('config.factory'),
-        $container->get('http_client'),
-        $container->get('logger.factory')
-      ),
+      CGSpaceProxy::create($container),
     );
   }
 

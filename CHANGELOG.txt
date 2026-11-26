@@ -1,3 +1,8 @@
+# Version 2.0.1
+• Restore importer dependencies when a batch resumes and register the CGSpace logger channel as a Drupal service.
+• Declare the Drupal and jQuery dependencies of the collection selection widget.
+• Distribute the test suite in Git checkouts. Release archives contain the module files used by Drupal.
+
 # Version 2.0.0
 • Require Drupal 10.3 or later in the 10.x series, or Drupal 11, with XMLReader and Country 2.1 or later in the 2.x series. Sites upgrading from 1.x must run drush updatedb.
 • Show Drush progress during inventory collection and publication processing, with cumulative fetch and processing times. Limit each CGSpace request to 120 seconds and extend the parent MySQL session timeout for long-running commands.

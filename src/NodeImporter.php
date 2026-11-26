@@ -2,8 +2,6 @@
 
 namespace Drupal\cgspace_importer;
 
-use Drupal\Core\DependencyInjection\DependencySerializationTrait;
-use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Logger\LoggerChannelInterface;
 use Drupal\node\Entity\Node;
 use Drupal\node\NodeInterface;
@@ -12,11 +10,9 @@ use Drupal\Core\Config\ImmutableConfig;
 
 class NodeImporter {
 
-  use DependencySerializationTrait;
   private ImmutableConfig $config;
   private NodeImporterProcessorManager $pluginManager;
   private Connection $connection;
-  private EntityStorageInterface $entityStorage;
   private LoggerChannelInterface $logger;
 
   public function __construct(private readonly ?\Closure $onThumbnailError = NULL)
@@ -24,9 +20,21 @@ class NodeImporter {
     $this->config = \Drupal::config('cgspace_importer.mappings');
     $this->pluginManager = \Drupal::service('plugin.manager.cgspace_importer.processors');
     $this->connection = \Drupal::database();
-    $this->entityStorage = \Drupal::entityTypeManager()->getStorage('node');
-    $loggerFactory = \Drupal::service('logger.factory');
-    $this->logger = $loggerFactory->get('cgspace_importer');
+    $this->logger = \Drupal::service('logger.channel.cgspace_importer');
+  }
+
+  /**
+   * The importer has no persistent state. The thumbnail callback is per block.
+   */
+  public function __serialize(): array {
+    return [];
+  }
+
+  /**
+   * Restores dependencies for queued batches, including those from 2.0.0.
+   */
+  public function __unserialize(array $data): void {
+    $this->__construct();
   }
 
   /**
@@ -178,7 +186,7 @@ class NodeImporter {
    * @return mixed
    */
   public function get($uuid):mixed {
-    $nodes = $this->entityStorage->loadByProperties([
+    $nodes = \Drupal::entityTypeManager()->getStorage('node')->loadByProperties([
       'type' => $this->config->get('content_type'),
       $this->config->get('uuid_field') => $uuid
     ]);
@@ -213,8 +221,9 @@ class NodeImporter {
         ->condition($this->config->get('uuid_field'), $uuids, 'IN')
         ->execute();
 
-      if(!empty($nids) && !empty($nodes = $this->entityStorage->loadMultiple($nids))) {
-        $this->entityStorage->delete($nodes);
+      $storage = \Drupal::entityTypeManager()->getStorage('node');
+      if (!empty($nids) && ($nodes = $storage->loadMultiple($nids))) {
+        $storage->delete($nodes);
 
         $context['message'] = t('Deleting nodes (@nids).', [
           '@nids' => implode(',', $nids)

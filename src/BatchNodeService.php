@@ -4,6 +4,7 @@ namespace Drupal\cgspace_importer;
 
 use Drupal\Component\Uuid\Uuid;
 use Drupal\Core\Config\ImmutableConfig;
+use Drupal\Core\DependencyInjection\DependencySerializationTrait;
 use Drupal\Core\Logger\LoggerChannelInterface;
 use Drupal\Core\Messenger\MessengerTrait;
 /**
@@ -12,6 +13,7 @@ use Drupal\Core\Messenger\MessengerTrait;
 
 class BatchNodeService {
 
+  use DependencySerializationTrait;
   use MessengerTrait;
 
   /**
@@ -37,16 +39,10 @@ class BatchNodeService {
 
 
   public function __construct() {
-    $configFactory = \Drupal::service('config.factory');
-    $httpClient = \Drupal::service('http_client');
-    $loggerFactory = \Drupal::service('logger.factory');
-    $this->configuration = $configFactory->get('cgspace_importer.settings.general');
-
-    $endpoint = $this->configuration->get('endpoint');
-    $this->proxy = new CGSpaceProxy($endpoint, $configFactory, $httpClient, $loggerFactory);
-    $this->logger = $loggerFactory->get('cgspace_importer');
+    $this->configuration = \Drupal::config('cgspace_importer.settings.general');
+    $this->proxy = CGSpaceProxy::create(\Drupal::getContainer());
+    $this->logger = \Drupal::service('logger.channel.cgspace_importer');
     $this->nodeImporter = new NodeImporter();
-
   }
 
   /**

@@ -1,4 +1,7 @@
 services:
+  logger.channel.cgspace_importer:
+    parent: logger.channel_base
+    arguments: ['cgspace_importer']
   cgspace_importer.http_deadline:
     class: Drupal\cgspace_importer\CGSpaceRequest
     tags:

@@ -60,6 +60,21 @@ final class BatchResultsTest extends ImporterKernelBase {
     self::assertSame(1, $context['results']['total']['deleted']);
   }
 
+  public function testSerializedBatchDependencies(): void {
+    $this->serve([self::A => $this->record($this->item())]);
+    $batch = unserialize(serialize(new BatchNodeService()));
+    $context = [];
+    $batch->batchListProcess(self::FIRST, '', 0, $context);
+    $batch->batchLoadProcess(0, 1, $context);
+    $batch->batchUpdateProcess(0, 1, $context);
+    self::assertSame(1, $context['results']['total']['created']);
+
+    // Thumbnail errors belong to the block that registered the callback.
+    $importer = unserialize(serialize(new NodeImporter(static function (): void {})));
+    self::assertSame(self::A, $importer->get(self::A)->field_cg_uuid->value);
+    self::assertFalse($importer->validateItemUuid([]));
+  }
+
   public function testCheckpointStoresAfternoonTimeInUtc(): void {
     $time = $this->createStub(TimeInterface::class);
     $time->method('getCurrentTime')->willReturn(strtotime('2024-06-15T16:30:00Z'));

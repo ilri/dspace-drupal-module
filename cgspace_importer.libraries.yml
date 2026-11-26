@@ -5,3 +5,6 @@ cgspace_settings_form:
 checkall_widget:
   js:
     js/checkall_widget.js: {}
+  dependencies:
+    - core/drupal
+    - core/jquery

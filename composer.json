@@ -12,6 +12,9 @@
     ],
     "license": "GPL-3.0-or-later",
     "minimum-stability": "dev",
+    "archive": {
+        "exclude": ["/tests"]
+    },
     "repositories": {
         "drupal": {
             "type": "composer",
