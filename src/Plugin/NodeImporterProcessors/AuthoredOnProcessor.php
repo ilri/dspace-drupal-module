@@ -2,16 +2,17 @@
 
 namespace Drupal\cgspace_importer\Plugin\NodeImporterProcessors;
 
+use Drupal\cgspace_importer\Attribute\NodeImporterProcessor;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+
 use Drupal\cgspace_importer\BaseProcessor;
 use Drupal\cgspace_importer\NodeImporterProcessorInterface;
 
-/**
- * @NodeImporterProcessor(
- *   id = "cgspace_processor_authored_on",
- *   label = @Translation("Authored On Processor"),
- *   description = @Translation("Fix incomplete dates issue (Ex: 01-2003) on CGSpace adding missing month and day set to 01."),
- *   )
- */
+#[NodeImporterProcessor(
+  id: 'cgspace_processor_authored_on',
+  label: new TranslatableMarkup('Authored On Processor'),
+  description: new TranslatableMarkup('Fix incomplete dates issue (Ex: 01-2003) on CGSpace adding missing month and day set to 01.'),
+)]
 class AuthoredOnProcessor extends BaseProcessor implements NodeImporterProcessorInterface {
 
   /**

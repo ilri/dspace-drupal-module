@@ -1,1 +1,8 @@
 <?php
+
+/**
+ * Implements hook_cron().
+ */
+function cgspace_importer_cron(): void {
+  \Drupal\cgspace_importer\ImportInventory::expire();
+}

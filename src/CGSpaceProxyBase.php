@@ -7,10 +7,10 @@ use Drupal\Core\Config\ImmutableConfig;
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
 use Drupal\Core\Logger\LoggerChannelInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
-use Drupal\Core\Queue\RequeueException;
 use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\TransferStats;
+use Psr\Http\Message\ResponseInterface;
 use Drupal\Core\DependencyInjection\DependencySerializationTrait;
 
 Class CGSpaceProxyBase {
@@ -42,53 +42,25 @@ Class CGSpaceProxyBase {
   }
 
   /**
-   * Load Data from URL with JSON endpoint and return them as array
-   *
-   * @param $url
-   * The url where to make the http call
-   * @return mixed|void
-   * the result array
+   * Reads a JSON response or throws if the request or decoding failed.
    */
-  protected function getJsonData(string $url) {
-    try {
-      $resultJson = $this->getData($url);
-      $result = json_decode($resultJson, true);
-
-      if (!$result) {
-        throw new RequeueException();
-      }
-
-      return $result;
+  protected function getJsonData(string $url): array {
+    $data = json_decode($this->getData($url), TRUE, 512, JSON_THROW_ON_ERROR);
+    if (!is_array($data)) {
+      throw new \UnexpectedValueException('Expected a JSON object or array from CGSpace.');
     }
-    catch (RequestException $ex) {
-      //An error happened.
-      print $ex->getMessage();
-    }
+    return $data;
   }
 
   /**
-   * Load Data from URL with XML endpoint and return them as SimpleXMLElement
-   *
-   * @param $url
-   * The url where to make the http call
-   * @return void|SimpleXMLElement
-   * the result SimpleXMLElement object
+   * Reads an XML response or throws if the request or parsing failed.
    */
-  protected function getXMLData(string $url) {
-    try {
-      $resultXML = $this->getData($url);
-      $result = simplexml_load_string($resultXML);
-
-      if (!$result) {
-        throw new RequeueException();
-      }
-
-      return $result;
+  protected function getXMLData(string $url): \SimpleXMLElement {
+    $xml = simplexml_load_string($this->getData($url), \SimpleXMLElement::class, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+    if ($xml === FALSE) {
+      throw new \UnexpectedValueException('CGSpace returned malformed sitemap XML.');
     }
-    catch (RequestException $ex) {
-      //An error happened.
-      print $ex->getMessage();
-    }
+    return $xml;
   }
 
 
@@ -103,14 +75,9 @@ Class CGSpaceProxyBase {
   protected function getDataBitstream(string $url) {
 
     try {
-      $resultJson = $this->getData($url);
-      if(!is_null($resultJson)) {
-        return json_decode($resultJson, true);
-      }
-      return [];
+      return json_decode($this->getData($url), TRUE);
     }
     catch (RequestException $ex) {
-      // Non bloccare il flusso: gestisci l'errore silenziosamente o loggalo
       if ($ex->hasResponse() && $ex->getResponse()->getStatusCode() == 401) {
         $this->logger->warning('401 Error while trying to get bitstream URL: @url', ['@url' => $url]);
       }
@@ -119,54 +86,37 @@ Class CGSpaceProxyBase {
             '@message' => $ex->getMessage()
           ]);
       }
+      return [];
     }
   }
 
   /**
-   * Raw Load Data from URL endpoint and return the response body content
-   *
-   * @param $url
-   * The url where to make the http call
-   * @return mixed|void
-   * the httpclient response body content
+   * Returns the response body of a successful request.
    */
-  private function getData(string $url) {
+  private function getData(string $url): string {
+    return $this->request($url)->getBody()->getContents();
+  }
 
-    $importer = $this->configuration->get('importer');
-
-    try {
-      $request = $this->httpClient->request('GET', $url, [
-        'headers' => [
-          'User-Agent' => $importer." Publications Importer BOT"
-        ],
-        'timeout' => 60000,
-        'on_stats' => function (TransferStats $stats) {
-          if($this->configuration->get('debug')) {
-            $this->logger->notice(
-              t('[@time] CGSpace request to @uri.',
-                [
-                  '@uri' => $stats->getEffectiveUri(),
-                  '@time' => $stats->getTransferTime()
-                ])
-            );
-          }
+  /**
+   * A sink lets the HTTP handler spool sitemap XML directly to disk.
+   */
+  protected function request(string $url, array $options = []): ResponseInterface {
+    $request = CGSpaceRequest::get($this->httpClient, $url, $options + [
+      'headers' => [
+        'User-Agent' => $this->configuration->get('importer') . ' Publications Importer BOT',
+      ],
+      'on_stats' => function (TransferStats $stats) {
+        if ($this->configuration->get('debug')) {
+          $this->logger->notice('[@time] CGSpace request to @uri.', [
+            '@uri' => $stats->getEffectiveUri(),
+            '@time' => $stats->getTransferTime(),
+          ]);
         }
-      ]);
-      $status = $request->getStatusCode();
-
-      if ($status != 200) {
-        throw new RequeueException();
-      }
-      else {
-        return $request->getBody()->getContents();
-      }
+      },
+    ]);
+    if ($request->getStatusCode() !== 200) {
+      throw new \UnexpectedValueException('Unexpected CGSpace HTTP status ' . $request->getStatusCode());
     }
-    catch (RequestException $ex) {
-      //An error happened.
-      $this->logger->error('Error getting Item (@code): @message', [
-        '@code' => $ex->getCode(),
-        '@message' => $ex->getMessage()
-      ]);
-    }
+    return $request;
   }
 }

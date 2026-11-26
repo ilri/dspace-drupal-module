@@ -1,7 +1,71 @@
 <?php
 
 use Drupal\taxonomy\Entity\Vocabulary;
+use Drupal\field\Entity\FieldStorageConfig;
 use Drupal\Core\Config\FileStorage;
+
+/**
+ * Implements hook_schema().
+ */
+function cgspace_importer_schema(): array {
+  $run_id = ['type' => 'varchar_ascii', 'length' => 36, 'not null' => TRUE];
+  return [
+    'cgspace_import_run' => [
+      'description' => 'Active publication inventories and their last work block.',
+      'fields' => [
+        'run_id' => $run_id,
+        'changed' => ['type' => 'int', 'not null' => TRUE],
+        'expired' => ['type' => 'int', 'size' => 'tiny', 'not null' => TRUE, 'default' => 0],
+        'batch_id' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE, 'default' => 0],
+        'scan_after' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE, 'default' => 0],
+      ],
+      'primary key' => ['run_id'],
+      'indexes' => ['changed' => ['changed']],
+    ],
+    'cgspace_import_issue' => [
+      'description' => 'Temporary report lines for one import, in occurrence order.',
+      'fields' => [
+        'seq' => ['type' => 'serial', 'size' => 'big', 'not null' => TRUE],
+        'run_id' => $run_id,
+        'message' => ['type' => 'text', 'not null' => TRUE],
+        'bytes' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE],
+      ],
+      'primary key' => ['seq'],
+      'indexes' => ['report' => ['run_id', 'seq']],
+    ],
+    'cgspace_import_row' => [
+      'description' => 'Ordered remote UUIDs and verified deletion candidates, private to one run.',
+      'fields' => [
+        'seq' => ['type' => 'serial', 'size' => 'big', 'not null' => TRUE],
+        'run_id' => $run_id,
+        'scope' => ['type' => 'varchar_ascii', 'length' => 36, 'not null' => TRUE],
+        'uuid' => ['type' => 'varchar_ascii', 'length' => 36, 'not null' => TRUE, 'default' => ''],
+        'identity' => ['type' => 'varchar_ascii', 'length' => 64, 'not null' => TRUE],
+        'nid' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE, 'default' => 0],
+        'rejected' => ['type' => 'int', 'size' => 'tiny', 'not null' => TRUE, 'default' => 0],
+      ],
+      'primary key' => ['seq'],
+      'indexes' => [
+        'ordered' => ['run_id', 'seq'],
+        'membership' => ['run_id', 'identity'],
+        'scope_membership' => ['run_id', 'scope', 'identity'],
+      ],
+    ],
+  ];
+}
+
+/**
+ * Install the work tables for paged publication imports on existing sites.
+ */
+function cgspace_importer_update_800104() {
+  $schema = \Drupal::database()->schema();
+  foreach (cgspace_importer_schema() as $name => $definition) {
+    if (!$schema->tableExists($name)) {
+      $schema->createTable($name, $definition);
+    }
+  }
+}
+
 /**
  * hook_uninstall
  */
@@ -16,7 +80,11 @@ function cgspace_importer_uninstall() {
 
   \Drupal::configFactory()->getEditable('cgspace_importer.mappings')->delete();
 
-  \Drupal::state()->delete('cgspace_importer.last_run');
+  \Drupal::state()->deleteMultiple([
+    'cgspace_importer.last_run',
+    'cgspace_importer.collections_added',
+    'cgspace_importer.full_imported',
+  ]);
 
 }
 
@@ -161,4 +229,60 @@ function cgspace_importer_update_800102() {
   $config_factory->getEditable('field.storage.node.field_cg_publication_type_ref')->set('cardinality', -1)->save();
   //update field_cg_tags_ref cardinality
   $config_factory->getEditable('field.storage.node.field_cg_tags_ref')->set('cardinality', -1)->save();
+}
+
+/**
+ * Import all external authors for sites using the default author mapping.
+ */
+function cgspace_importer_update_800103() {
+  $config = \Drupal::configFactory()->getEditable('cgspace_importer.mappings');
+  $mappings = $config->get('mappings') ?? [];
+  $updated = $mappings;
+  foreach ($mappings as $index => $mapping) {
+    if (($mapping['source'] ?? NULL) === 'dc.contributor.author'
+      && ($mapping['target'] ?? NULL) === 'field_cg_authors'
+      && ($mapping['process'] ?? ['plugin' => 'default']) === ['plugin' => 'default']) {
+      $updated[$index]['process'] = ['plugin' => 'metadata_values'];
+    }
+  }
+  if ($updated !== $mappings) {
+    $config->set('mappings', $updated)->save();
+  }
+}
+
+
+/**
+ * Index the standard publication identity on populated installations.
+ */
+function cgspace_importer_update_800105() {
+  $field = FieldStorageConfig::loadByName('node', 'field_cg_uuid');
+  if ($field && $field->getType() === 'string') {
+    $indexes = $field->getIndexes();
+    if (!isset($indexes['cgspace_uuid']) && !in_array(['value'], $indexes, TRUE)) {
+      $field->setIndexes($indexes + ['cgspace_uuid' => ['value']])->save();
+    }
+  }
+}
+
+/**
+ * Track expired inventories and their Drupal batches across cron passes.
+ */
+function cgspace_importer_update_800106(): void {
+  $schema = \Drupal::database()->schema();
+  $fields = cgspace_importer_schema()['cgspace_import_run']['fields'];
+  foreach (['expired', 'batch_id', 'scan_after'] as $field) {
+    if (!$schema->fieldExists('cgspace_import_run', $field)) {
+      $schema->addField('cgspace_import_run', $field, $fields[$field]);
+    }
+  }
+}
+
+/**
+ * Store interrupted and multi-worker reports outside the serialized batch.
+ */
+function cgspace_importer_update_800107(): void {
+  $schema = \Drupal::database()->schema();
+  if (!$schema->tableExists('cgspace_import_issue')) {
+    $schema->createTable('cgspace_import_issue', cgspace_importer_schema()['cgspace_import_issue']);
+  }
 }

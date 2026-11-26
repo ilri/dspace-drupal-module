@@ -1,0 +1,12 @@
+{
+  "_embedded": {
+    "searchResult": {
+      "page": {"totalElements": 1},
+      "_embedded": {
+        "objects": [
+          {"_embedded": {"indexableObject": {"uuid": "00000000-0000-4000-8000-000000000001"}}}
+        ]
+      }
+    }
+  }
+}

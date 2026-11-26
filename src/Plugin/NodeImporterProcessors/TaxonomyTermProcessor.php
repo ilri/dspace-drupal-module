@@ -2,17 +2,18 @@
 
 namespace Drupal\cgspace_importer\Plugin\NodeImporterProcessors;
 
+use Drupal\cgspace_importer\Attribute\NodeImporterProcessor;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+
 use Drupal\cgspace_importer\BaseProcessor;
 use Drupal\cgspace_importer\NodeImporterProcessorInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\taxonomy\Entity\Term;
-/**
- * @NodeImporterProcessor(
- *   id = "cgspace_processor_taxonomy_term",
- *   label = @Translation("Taxonomy Term Processor"),
- *   description = @Translation("Try to map source item to a Taxonomy Term of the vocabulary passed as parameter. If not found the term is created if create option is set."),
- *   )
- */
+#[NodeImporterProcessor(
+  id: 'cgspace_processor_taxonomy_term',
+  label: new TranslatableMarkup('Taxonomy Term Processor'),
+  description: new TranslatableMarkup('Try to map source item to a Taxonomy Term of the vocabulary passed as parameter. If not found the term is created if create option is set.'),
+)]
 class TaxonomyTermProcessor extends BaseProcessor implements NodeImporterProcessorInterface {
 
   protected EntityTypeManagerInterface $entityTypeManager;
@@ -72,7 +73,7 @@ class TaxonomyTermProcessor extends BaseProcessor implements NodeImporterProcess
             'target_id' => $term->id()
           ];
         }
-        else if(isset($this->configuration['create'])) {
+        elseif (!empty($this->configuration['create'])) {
           $term = Term::create($properties);
           $term->save();
 

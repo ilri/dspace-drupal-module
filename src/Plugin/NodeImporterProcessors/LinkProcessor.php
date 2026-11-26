@@ -2,16 +2,17 @@
 
 namespace Drupal\cgspace_importer\Plugin\NodeImporterProcessors;
 
+use Drupal\cgspace_importer\Attribute\NodeImporterProcessor;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+
 use Drupal\cgspace_importer\BaseProcessor;
 use Drupal\cgspace_importer\NodeImporterProcessorInterface;
 
-/**
- * @NodeImporterProcessor(
- *   id = "cgspace_processor_link",
- *   label = @Translation("Link Processor"),
- *   description = @Translation("Provides Link processor for CGSpace Importer plugin"),
- *   )
- */
+#[NodeImporterProcessor(
+  id: 'cgspace_processor_link',
+  label: new TranslatableMarkup('Link Processor'),
+  description: new TranslatableMarkup('Provides Link processor for CGSpace Importer plugin'),
+)]
 class LinkProcessor extends BaseProcessor implements NodeImporterProcessorInterface {
 
   /**
@@ -29,15 +30,8 @@ class LinkProcessor extends BaseProcessor implements NodeImporterProcessorInterf
       ];
 
       if(isset($this->configuration['title'])) {
-        if(isset($item[$this->configuration['title']])) {
-          $title = $item[$this->configuration['title']];
-        }
-
-        if(isset($item['metadata'][$this->configuration['title']])) {
-          $title = $item['metadata'][$this->configuration['title']][0]['value'];
-        }
-
-        if(!is_null($title)) {
+        $title = $this->getSourceValue($this->configuration['title'], $item);
+        if ($title !== NULL) {
           $result[$target] += ['title' => $title];
         }
 

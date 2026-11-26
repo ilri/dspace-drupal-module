@@ -63,44 +63,26 @@ class CGSpaceSettingsCollectionsForm extends CGSpaceSettingsBaseForm {
    * {@inheritdoc}
    */
   public function submitForm(array &$form, FormStateInterface $form_state) {
-
-    // Retrieve the Communities configuration.
-    $collections_settings = $this->configFactory->getEditable(static::COLLECTIONS);
-
-    $collections_added = [];
-    foreach($form_state->getValue('collections') as $community => $collections) {
-      $new_collections = [];
-      $old_collections = $collections_settings->get($community);
-      foreach($collections as $collection => $checked) {
-        if($checked) {
-          $new_collections[] = $collection;
-        }
-
-
-        if(is_null($old_collections) || !in_array($collection, $old_collections)) {
-          \Drupal::logger('cgspace_importer')->notice(
-            t('Collection @collection added', [
-              '@collection' => $collection
-            ])
-          );
-
-          $collections_added[] = $collection;
-        }
-
+    $settings = $this->configFactory->getEditable(static::COLLECTIONS);
+    $previous = array_merge(...array_values($settings->get()));
+    foreach (array_keys($settings->get()) as $community) {
+      $checked = $form_state->getValue(['collections', $community]);
+      if ($checked !== NULL) {
+        $settings->set($community, array_keys(array_filter($checked)));
       }
+    }
+    $settings->save();
 
-      $collections_settings->set($community, $new_collections);
+    $selected = array_merge(...array_values($settings->get()));
+    $added = array_diff($selected, $previous);
+    foreach ($added as $collection) {
+      \Drupal::logger('cgspace_importer')->notice('Collection @collection added', ['@collection' => $collection]);
     }
 
-
-    $collections_settings->save();
-
-    //update collections added and deleted state array
-    \Drupal::state()->set('cgspace_importer.collections_added', $collections_added);
-
-    //if collections settings have been saved remove the full_imported flag
-    \Drupal::state()->set('cgspace_importer.full_imported', true);
-
+    $state = \Drupal::state();
+    $pending = $state->get('cgspace_importer.collections_added', []);
+    $pending = array_merge(array_intersect($pending, $selected), $added);
+    $state->set('cgspace_importer.collections_added', array_values(array_unique($pending)));
 
     parent::submitForm($form, $form_state);
   }

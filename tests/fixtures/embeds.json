@@ -1,0 +1,18 @@
+{
+  "_embedded": {
+    "owningCollection": {
+      "name": "First collection",
+      "_embedded": {"parentCommunity": {"name": "Parent community"}}
+    },
+    "mappedCollections": {"_embedded": {"mappedCollections": [
+      {"name": "First collection", "_embedded": {"parentCommunity": {"name": "Parent community"}}},
+      {"name": "Second collection", "_embedded": {"parentCommunity": {"name": "Child community"}}}
+    ]}},
+    "bundles": {"_embedded": {"bundles": [
+      {"_embedded": {"bitstreams": {"_embedded": {"bitstreams": [
+        {"bundleName": "THUMBNAIL", "name": "cover.png", "_links": {"content": {"href": "{endpoint}/content/cover.png"}}},
+        {"bundleName": "ORIGINAL", "name": "paper.pdf", "_links": {"content": {"href": "{endpoint}/content/paper.pdf"}}}
+      ]}}}}
+    ]}}
+  }
+}

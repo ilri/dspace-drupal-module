@@ -2,16 +2,17 @@
 
 namespace Drupal\cgspace_importer\Plugin\NodeImporterProcessors;
 
+use Drupal\cgspace_importer\Attribute\NodeImporterProcessor;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+
 use Drupal\cgspace_importer\BaseProcessor;
 use Drupal\cgspace_importer\NodeImporterProcessorInterface;
 
-/**
- * @NodeImporterProcessor(
- *   id = "cgspace_processor_country",
- *   label = @Translation("Country Processor"),
- *   description = @Translation("Provides Country processor for CGSpace Importer plugin"),
- *   )
- */
+#[NodeImporterProcessor(
+  id: 'cgspace_processor_country',
+  label: new TranslatableMarkup('Country Processor'),
+  description: new TranslatableMarkup('Provides Country processor for CGSpace Importer plugin'),
+)]
 class CountryProcessor extends BaseProcessor implements NodeImporterProcessorInterface {
 
   /**

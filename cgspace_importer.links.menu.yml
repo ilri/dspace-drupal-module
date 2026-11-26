@@ -2,5 +2,25 @@ cgspace_importer:
   title: 'CGSpace'
   description: 'CGSpace settings'
   parent: system.admin_config_services
+  route_name: cgspace_importer
+cgspace_importer.settings_general:
+  title: 'General Settings'
+  parent: cgspace_importer
   route_name: cgspace_importer.settings_general
+  weight: 0
+cgspace_importer.settings_communities:
+  title: 'Communities'
+  parent: cgspace_importer
+  route_name: cgspace_importer.settings_communities
+  weight: 1
+cgspace_importer.settings_collections:
+  title: 'Collections'
+  parent: cgspace_importer
+  route_name: cgspace_importer.settings_collections
+  weight: 2
+cgspace_importer.processors:
+  title: 'Processors'
+  parent: cgspace_importer
+  route_name: cgspace_importer.processors
+  weight: 3
 

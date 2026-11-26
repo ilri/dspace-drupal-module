@@ -2,12 +2,9 @@
 
 namespace Drupal\cgspace_importer;
 
+use Drupal\Component\Uuid\Uuid;
 use Drupal\Core\Config\ImmutableConfig;
-use Drupal\Core\Entity\EntityStorageException;
-use Drupal\Core\File\FileExists;
 use Drupal\Core\Logger\LoggerChannelInterface;
-use Symfony\Component\HttpFoundation\RedirectResponse;
-use Symfony\Component\Console\Output\ConsoleOutput;
 use Drupal\Core\Messenger\MessengerTrait;
 /**
  * Class BatchNodeService.
@@ -67,11 +64,34 @@ class BatchNodeService {
     if(isset($context['results']['items'][$current])) {
       $item_id = $context['results']['items'][$current];
 
-      $context['results'][$item_id] = $this->proxy->getItem($item_id);
+      $this->initContext($context);
+      $context['results'][$item_id] = $this->loadItem($item_id, $context);
 
       $this->printMessage("Getting", $current, $total, $context['message']);
 
     }
+  }
+
+  /**
+   * Loads a detail and counts rejected items before they reach the importer.
+   */
+  private function loadItem(string $uuid, &$context): array {
+    // A publication can appear in several collections or sitemap pages.
+    if (isset($context['results']['missing_uuid'][$uuid])) {
+      return [];
+    }
+    $item = $this->proxy->getItem($uuid);
+    if ($item === []) {
+      $context['results']['failed'] = TRUE;
+    }
+    elseif ($this->nodeImporter->validateItemUuid($item, $uuid)) {
+      return $item;
+    }
+    else {
+      $context['results']['missing_uuid'][$uuid] = TRUE;
+    }
+    $context['results']['total']['skipped']++;
+    return [];
   }
 
   /**
@@ -81,6 +101,7 @@ class BatchNodeService {
    * @return void
    */
   public function batchListFromSitemapProcess(&$context):void {
+    $this->initContext($context);
 
     $context['results']['items'] = $this->proxy->getItemsFromSitemap();
 
@@ -99,30 +120,67 @@ class BatchNodeService {
    * The Batch Process context
    * @return void
    */
-  public function batchListProcess($collection, $query, $page, &$context):void {
+  public function batchListProcess($collection, $query, $page, &$context): void {
+    $this->batchListPage($collection, $query, $page, NULL, $context);
+  }
 
+  /**
+   * Indexes one page of the import and checks the count used to plan the batch.
+   */
+  public function batchListPage($collection, $query, $page, ?int $expectedTotal, &$context): void {
     $this->initContext($context);
-
-    if(!isset($context['results']['items'])) {
-      $context['results']['items'] = [];
+    $items = $this->proxy->getPagedItemsByQuery($collection, $query, $page, [], $expectedTotal);
+    if ($expectedTotal !== NULL) {
+      // A repeated or unidentified row may hide a change on a later page.
+      $context['results']['seen'][$collection] ??= [];
+      $context['results']['seen'][$collection] += array_fill_keys($items, TRUE);
+      if (($page + 1) * $this->configuration->get('page_size') >= $expectedTotal) {
+        if (count($context['results']['seen'][$collection]) !== $expectedTotal) {
+          $context['results']['failed'] = TRUE;
+        }
+        unset($context['results']['seen'][$collection]);
+      }
     }
-
-    if(!isset($context['results']['list'][$collection])) {
-      $context['results']['list'][$collection] = 0;
+    $context['results']['items'] ??= [];
+    foreach ($items as $uuid) {
+      $context['results']['items'][] = $uuid;
     }
-
-    $collection_items = $this->proxy->getPagedItemsByQuery($collection, $query, $page);
-
-    foreach ($collection_items as $collection_item) {
-      $context['results']['items'][] = $collection_item;
-      $context['results']['list'][$collection] ++;
-    }
-
+    $total = ($context['results']['list'][$collection] ?? 0) + count($items);
+    $context['results']['list'][$collection] = $total;
     $context['message'] = t('@items items indexed for collection @collection', [
-      '@items' => $context['results']['list'][$collection],
+      '@items' => $total,
       '@collection' => $collection,
     ]);
+  }
 
+  /**
+   * Collects identifiable items per scope until the deletion list is complete.
+   */
+  public function batchListDeletionPage(string $collection, int $page, int $expectedTotal, &$context): void {
+    $items = $this->proxy->getPagedItemsByQuery($collection, '', $page, [], $expectedTotal);
+    foreach ($items as $uuid) {
+      $uuid = strtolower($uuid);
+      if (!Uuid::isValid($uuid)) {
+        throw new \UnexpectedValueException("Invalid item UUID in CGSpace collection $collection.");
+      }
+      $context['results']['listed_by_collection'][$collection][$uuid] = TRUE;
+    }
+  }
+
+  /**
+   * Publishes the inventory only after every selected scope has been verified.
+   */
+  public function batchVerifyDeletionList(array $counts, &$context): void {
+    $present = [];
+    foreach ($counts as $collection => $expectedTotal) {
+      $listed = $context['results']['listed_by_collection'][$collection] ?? [];
+      if (count($listed) !== $expectedTotal) {
+        throw new \UnexpectedValueException("Incomplete CGSpace inventory for collection $collection.");
+      }
+      $present += $listed;
+    }
+    $context['results']['items'] = array_keys($present);
+    unset($context['results']['listed_by_collection']);
   }
 
   /**
@@ -135,31 +193,28 @@ class BatchNodeService {
    * The Batch Process context
    * @return void
    */
-  public function batchUpdateProcess($current, $total, &$context):void {
-
+  public function batchUpdateProcess($current, $total, &$context): void {
     $this->initContext($context);
-
-    $uuid = $context['results']['items'][$current];
-
-    //skip CGSpace items with empty name or name equal to null
-    if(empty($context['results'][$uuid]['name']) || ($context['results'][$uuid]['name'] == 'null')) {
+    $uuid = $context['results']['items'][$current] ?? NULL;
+    if ($uuid === NULL) {
+      return;
+    }
+    $item = $context['results'][$uuid];
+    unset($context['results'][$uuid]);
+    if ($item === []) {
+      return;
+    }
+    if (empty($item['name']) || $item['name'] === 'null') {
       $context['results']['total']['skipped']++;
+      return;
     }
-    else {
-      if (empty($node = $this->nodeImporter->get($uuid))) {
-        $action = "Adding";
-        //add node
-        $this->nodeImporter->add($context['results'][$uuid]);
-        $context['results']['total']['created']++;
-      } else {
-        $action = "Updating";
-        //update node
-        $this->nodeImporter->update($node, $context['results'][$uuid]);
-        $context['results']['total']['updated']++;
-      }
-      $this->printMessage($action, $current, $total, $context['message']);
+    $node = $this->nodeImporter->get($uuid);
+    if (!$this->nodeImporter->saveItem($item, $node ?: NULL)) {
+      $context['results']['failed'] = TRUE;
+      return;
     }
-
+    $context['results']['total'][$node ? 'updated' : 'created']++;
+    $this->printMessage($node ? 'Updating' : 'Adding', $current, $total, $context['message']);
   }
 
   /**
@@ -178,37 +233,38 @@ class BatchNodeService {
 
     $this->initContext($context);
 
-    $skipped = 0;
+    $previousSkipped = $context['results']['total']['skipped'];
     $added = 0;
-    $processed = $current * $this->configuration->get('node_chunk_size');
-    foreach($uuids as $uuid) {
-
-      if (!$this->nodeImporter->exists($uuid)) {
-
-        $context['results'][$uuid] = $this->proxy->getItem($uuid);
-        $this->printMessage("Getting", $current, $total, $context['message']);
-
-        //add node
-        if (empty($context['results'][$uuid]['name']) || ($context['results'][$uuid]['name'] == 'null')) {
-
-          $this->logger->warning('CGSpace Item @uuid has invalid name: @name.', [
-            '@uuid' => $uuid,
-            '@name' =>  $context['results'][$uuid]['name'] ?? '',
-          ]);
-
-          $context['results']['total']['skipped']++;
-          $skipped++;
-        } else {
-          $this->nodeImporter->add($context['results'][$uuid]);
-          $context['results']['total']['created']++;
-          $added++;
-        }
-      } else {
-        $skipped++;
+    foreach ($uuids as $uuid) {
+      if ($this->nodeImporter->exists($uuid)) {
+        $context['results']['total']['skipped']++;
+        continue;
       }
-      $processed++;
+      $item = $this->loadItem($uuid, $context);
+      $this->printMessage("Getting", $current, $total, $context['message']);
+
+      if ($item === []) {
+        continue;
+      }
+      if (empty($item['name']) || $item['name'] === 'null') {
+        $this->logger->warning('CGSpace Item @uuid has invalid name: @name.', [
+          '@uuid' => $uuid,
+          '@name' => $item['name'] ?? '',
+        ]);
+        $context['results']['total']['skipped']++;
+        continue;
+      }
+      if ($this->nodeImporter->saveItem($item)) {
+        $context['results']['total']['created']++;
+        $added++;
+      }
+      else {
+        $context['results']['failed'] = TRUE;
+      }
     }
 
+    $processed = $current * $this->configuration->get('node_chunk_size') + count($uuids);
+    $skipped = $context['results']['total']['skipped'] - $previousSkipped;
     $this->printMessage("$processed Processed, $added Added, $skipped Skipped Chunk:", $current, $total, $context['message']);
   }
 
@@ -224,35 +280,19 @@ class BatchNodeService {
    * the Batch process context
    * @return void
    */
-  public function batchDeleteProcess($uuids, $current, $total, &$context):void {
-
+  public function batchDeleteProcess($uuids, $current, $total, &$context): void {
     $this->initContext($context);
-
-    $uuids_to_delete = [];
-    foreach($uuids as $uuid) {
-      if(!isset($context['results']['items']) || !in_array($uuid, $context['results']['items'])) {
-        $uuids_to_delete[] = $uuid;
+    if ($uuids) {
+      if (!isset($context['results']['items'])) {
+        throw new \UnexpectedValueException('Missing verified CGSpace inventory for deletion.');
+      }
+      $present = array_fill_keys(array_map('strtolower', $context['results']['items']), TRUE);
+      $missing = array_filter($uuids, static fn ($uuid) => !isset($present[strtolower($uuid)]));
+      if ($missing) {
+        $context['results']['total']['deleted'] += $this->nodeImporter->deletePublishedNodes($missing, $context);
       }
     }
-
-    if(!empty($uuids_to_delete)) {
-      try {
-        if($this->nodeImporter->delete($uuids, $context)) {
-          $context['results']['total']['deleted']++;
-        }
-      }
-      catch(EntityStorageException $ex) {
-        $this->logger->error(
-          t("Error deleting node @nid. @error",
-            [
-              '@error' => $ex->getMessage()
-            ])
-        );
-      }
-    }
-
     $this->printMessage("Deleting...", $current, $total, $context['message']);
-
   }
 
   /**
@@ -266,6 +306,14 @@ class BatchNodeService {
    * @return void
    */
   public function batchFinished($success, $results, $operations):void {
+    if (isset($results['outcome'])) {
+      $this->finishReportedBatch($success, $results);
+      return;
+    }
+    // Batches queued before reports were introduced still use their old results.
+    if (isset($results['inventory']) && !ImportInventory::finish($results['inventory'])) {
+      $results['failed'] = TRUE;
+    }
 
     if(!isset($results['total'])) {
       $results['total'] = [
@@ -293,6 +341,13 @@ class BatchNodeService {
         ]);
 
 
+      if (!empty($results['failed'])) {
+        $warning = t('The import was incomplete. The synchronization checkpoint was retained.');
+        $this->logger->error($warning);
+        if (PHP_SAPI !== 'cli') {
+          $this->messenger()->addError($warning);
+        }
+      }
       $this->logger->notice($recap_message);
       $this->logger->notice($summary_message);
 
@@ -324,18 +379,105 @@ class BatchNodeService {
    * the Batch process operations
    * @return void
    */
-  public function batchUpdateFinished($success, $results, $operations):void {
-
-    if ($success) {
-      //set last run date
-      $date = new \DateTimeImmutable();
-      $last_run = \DateTime::createFromImmutable($date)->format('Y-m-d\Th:i:s\Z');
-
-      \Drupal::state()->set('cgspace_importer.last_run', $last_run);
+  public function batchUpdateFinished($success, $results, $operations): void {
+    if (isset($results['outcome'])) {
+      $this->finishReportedBatch($success, $results);
+      return;
     }
-
+    // Batches queued before reports were introduced still use their old results.
+    // A late finish callback must not checkpoint an inventory claimed by cron.
+    if (isset($results['inventory'])) {
+      if (!ImportInventory::finish($results['inventory'])) {
+        $results['failed'] = TRUE;
+      }
+      unset($results['inventory']);
+    }
+    if ($success && empty($results['failed'])) {
+      $state = \Drupal::state();
+      if (!empty($results['backfilled'])) {
+        $state->resetCache();
+        $pending = $state->get('cgspace_importer.collections_added', []);
+        $state->set('cgspace_importer.collections_added', array_values(array_diff($pending, $results['backfilled'])));
+      }
+      // Already queued batches from an older release lack a start timestamp.
+      $started = $results['started'] ?? \Drupal::time()->getCurrentTime();
+      $state->set('cgspace_importer.last_run', gmdate('Y-m-d\TH:i:s\Z', $started));
+    }
     $this->batchFinished($success, $results, $operations);
+  }
 
+  /**
+   * Publishes a bounded report before removing its work rows.
+   */
+  private function finishReportedBatch(bool $success, array $results): void {
+    $run = $results['inventory'];
+    $operation = $results['operation'];
+    $errors = $results['error'] ?? 0;
+    $warnings = $results['warning'] ?? 0;
+    $total = $results['total'];
+    ImportReport::printIssues($run, $results['console']);
+    // Commit the checkpoint, pending histories, report and inventory cleanup together.
+    $transaction = \Drupal::database()->startTransaction();
+    try {
+      $closed = ImportInventory::finish($run);
+      $fatal = !$success || !$closed || !empty($results['failed']);
+      if (!$success || !$closed || !empty($results['stopped'])) {
+        $errors++;
+      }
+      $complete = !$fatal && !$errors;
+      $advance = $operation !== 'delete' && ($complete || (!$fatal && $operation === 'update' && !empty($results['usable'])));
+      $state = \Drupal::state();
+      if ($advance) {
+        $state->set('cgspace_importer.last_run', gmdate('Y-m-d\TH:i:s\Z', $results['started']));
+      }
+      if (!$fatal && !empty($results['backfilled'])) {
+        $finished = array_diff($results['backfilled'], array_keys($results['incomplete'] ?? []));
+        $state->resetCache();
+        $pending = $state->get('cgspace_importer.collections_added', []);
+        $state->set('cgspace_importer.collections_added', array_values(array_diff($pending, $finished)));
+      }
+
+      $status = $complete ? 'Complete' : ($fatal || empty($results['usable']) ? 'Incomplete' : 'Partial');
+      $summary = "$operation: $status. {$total['created']} created, {$total['updated']} updated, {$total['deleted']} deleted, {$total['skipped']} skipped. $errors errors, $warnings warnings.";
+      if ($operation !== 'delete') {
+        $summary .= $advance ? ' Checkpoint advanced.' : ' Checkpoint retained.';
+      }
+      if (!$complete) {
+        $date = substr((string) ($results['since'] ?? ''), 0, 10);
+        $retry = $operation === 'update' && $date ? "update $date" : $operation;
+        if (!empty($results['previous']) && $operation === 'update') {
+          $summary .= ' Previous checkpoint: ' . $results['previous'] . '.';
+        }
+        if ($operation === 'delete' && !empty($results['incomplete'])) {
+          $summary .= ' Deletion suspended because the inventory could not be verified.';
+        }
+        $summary .= ' Retry: drush cgspace_importer:' . $retry . ($results['global'] ? ' --all' : '') . '.';
+        if (!$closed) {
+          $summary .= ' Inventory expired before completion.';
+        }
+        if (isset($results['stop_reason'])) {
+          $summary .= ' ' . $results['stop_reason'];
+        }
+      }
+      ImportReport::line($run, $summary, $results['console']);
+    }
+    catch (\Throwable $error) {
+      $transaction->rollBack();
+      throw $error;
+    }
+    unset($transaction);
+    if (PHP_SAPI !== 'cli') {
+      $message = t('CGSpace report @run: @summary', ['@run' => $run, '@summary' => $summary]);
+      $this->messenger()->addMessage($message, $complete ? 'status' : 'warning');
+    }
+    $results['outcome']->ok = $complete;
+  }
+
+  /**
+   * Passes the scopes of the full collection imports to the finish callback.
+   */
+  public function batchRecordBackfill(array $collections, &$context): void {
+    $context['results']['backfilled'] = $collections;
   }
 
   /**
@@ -345,6 +487,7 @@ class BatchNodeService {
    * @return void
    */
   private function initContext(&$context):void {
+    $context['results']['started'] ??= \Drupal::time()->getCurrentTime();
     if(!isset($context['results']['total'])) {
       $context['results']['total'] = [
         'updated' => 0,

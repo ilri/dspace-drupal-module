@@ -1,21 +1,70 @@
 cgspace_importer.mappings:
   type: config_object
-  label: 'CGSpace Importer Mapping settings'
+  label: 'CGSpace publication mappings'
   mapping:
     content_type:
       type: string
-      label: 'Content Type Machine name'
-    mapping:
-      mappings:
+      label: 'Publication content type'
+    uuid_field:
+      type: string
+      label: 'Field containing the CGSpace UUID'
+    mappings:
+      type: sequence
+      label: 'Field mappings'
+      sequence:
+        type: mapping
         mapping:
           source:
             type: string
             label: 'CGSpace source path'
           target:
             type: string
-            label: 'Drupal target field_name'
+            label: 'Drupal field name'
           process:
-            mapping:
-              plugin:
-                type: string
-                label: 'Process Plugin'
+            type: cgspace_importer.process.[plugin]
+            label: 'Field processor'
+
+cgspace_importer.process.*:
+  type: mapping
+  label: 'CGSpace field processor'
+  mapping:
+    plugin:
+      type: string
+      label: 'Processor plugin ID'
+
+cgspace_importer.process.truncate:
+  type: cgspace_importer.process.*
+  mapping:
+    length:
+      type: integer
+      label: 'Maximum length'
+
+cgspace_importer.process.markup:
+  type: cgspace_importer.process.*
+  mapping:
+    format:
+      type: string
+      label: 'Text format'
+
+cgspace_importer.process.link:
+  type: cgspace_importer.process.*
+  mapping:
+    title:
+      type: string
+      label: 'Source path for the link title'
+
+cgspace_importer.process.taxonomy_term:
+  type: cgspace_importer.process.*
+  mapping:
+    vocabulary:
+      type: string
+      label: 'Vocabulary ID'
+    configuration:
+      type: string
+      label: 'Vocabulary configuration name'
+    create:
+      type: boolean
+      label: 'Create missing terms'
+
+cgspace_importer.process.publication_year:
+  type: cgspace_importer.process.taxonomy_term

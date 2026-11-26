@@ -4,6 +4,7 @@ namespace Drupal\cgspace_importer;
 
 
 use Drupal\Component\Plugin\PluginBase;
+use Drupal\Component\Utility\NestedArray;
 use Drupal\Core\Logger\LoggerChannelInterface;
 
 /**
@@ -33,18 +34,15 @@ class BaseProcessor extends PluginBase implements NodeImporterProcessorInterface
    * the value of the source item or null if not found
    *
    */
-  protected function getSourceValue(string $source,array $item) {
-    $source_value = null;
-
-    if(isset($item[$source])) {
-      $source_value = $item[$source];
+  protected function getSourceValue(string $source, array $item) {
+    // DSpace metadata keys such as dc.identifier.uri contain literal dots.
+    if (isset($item['metadata'][$source])) {
+      return $item['metadata'][$source][0]['value'] ?? NULL;
     }
-
-    if(isset($item['metadata'][$source])) {
-      $source_value = $item['metadata'][$source][0]['value'];
+    if (array_key_exists($source, $item)) {
+      return $item[$source];
     }
-
-    return $source_value;
+    return NestedArray::getValue($item, explode('.', $source));
   }
 
   /**

@@ -1,0 +1,8 @@
+{
+  "uuid": "00000000-0000-4000-8000-000000000001",
+  "name": "Pubblicazione di prova CGSpace aggiornata",
+  "metadata": {
+    "dc.contributor.author": [{"value": "Autore di prova"}],
+    "dcterms.issued": [{"value": "2024-05"}]
+  }
+}

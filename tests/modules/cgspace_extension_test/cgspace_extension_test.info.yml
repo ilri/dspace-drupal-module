@@ -1,0 +1,6 @@
+name: CGSpace consumer fixture
+type: module
+core_version_requirement: ^10 || ^11
+package: Testing
+dependencies:
+  - cgspace_importer:cgspace_importer

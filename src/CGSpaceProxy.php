@@ -2,6 +2,7 @@
 
 namespace Drupal\cgspace_importer;
 
+use Drupal\Component\Uuid\Uuid;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\Url;
 
@@ -21,42 +22,43 @@ Class CGSpaceProxy extends CGSpaceProxyBase {
    * the total amount of items returned by the CGSpace API
    */
   public function countCollectionItems(string $collection_uuid, string $searchQuery = ''): int {
+    $result = $this->searchPage($collection_uuid, $searchQuery, 0, 1);
+    return $result['page']['totalElements'];
+  }
 
-    try {
-      $query = [
-        "query" => [
-          "scope" => $collection_uuid,
-          "dsoType" => "item",
-          "size" => 1,
-          "page" => 0
-        ]
-      ];
-
-      if(!empty($searchQuery)) {
-        $query["query"] += ["query" => $searchQuery];
-      }
-
-      $url = Url::fromUri("$this->endpoint/server/api/discover/search/objects", $query);
-
-      $result = $this->getJsonData($url->toString());
-
-      if(isset($result['_embedded']['searchResult']['page']['totalElements'])) {
-        return $result['_embedded']['searchResult']['page']['totalElements'];
-      }
-
-
+  /**
+   * Reads a Discover page and verifies it against the pagination metadata.
+   */
+  private function searchPage(string $collection, string $query, int $page, int $size): array {
+    $parameters = ['dsoType' => 'item', 'size' => $size, 'page' => $page];
+    if ($collection !== '') {
+      $parameters['scope'] = $collection;
     }
-    catch(\Exception $ex) {
-      $this->logger->error(
-        t("Error getting number of items for collection @collection: @message", [
-            "@collection" => $collection_uuid,
-            "@message" => $ex->getMessage(),
-          ]
-        )
-      );
+    if ($query !== '') {
+      $parameters['query'] = $query;
     }
-
-    return 0;
+    $url = Url::fromUri("$this->endpoint/server/api/discover/search/objects", ['query' => $parameters]);
+    $response = $this->getJsonData($url->toString());
+    $result = $response['_embedded']['searchResult'] ?? [];
+    $pagination = $result['page'] ?? [];
+    $total = $pagination['totalElements'] ?? NULL;
+    if (!is_int($total) || $total < 0 || (array_key_exists('number', $pagination) && $pagination['number'] !== $page)) {
+      throw new \UnexpectedValueException("Invalid CGSpace search metadata for page $page.");
+    }
+    if ($size < 1 || (array_key_exists('totalPages', $pagination) && $pagination['totalPages'] !== (int) ceil($total / $size))) {
+      throw new \UnexpectedValueException("Inconsistent CGSpace page count for page $page.");
+    }
+    // HAL may omit the embedded list entirely for a genuine empty result.
+    $embedded = array_key_exists('_embedded', $result) ? $result['_embedded'] : [];
+    if (!is_array($embedded)) {
+      throw new \UnexpectedValueException("Invalid CGSpace search results for page $page.");
+    }
+    $objects = array_key_exists('objects', $embedded) ? $embedded['objects'] : [];
+    $expected = min($size, max(0, $total - $page * $size));
+    if (!is_array($objects) || !array_is_list($objects) || count($objects) !== $expected) {
+      throw new \UnexpectedValueException("Incomplete CGSpace search results for page $page.");
+    }
+    return $result;
   }
 
   /**
@@ -186,7 +188,7 @@ Class CGSpaceProxy extends CGSpaceProxyBase {
 
     }
 
-    return $result;
+    return $result ?? '';
 
   }
 
@@ -205,33 +207,32 @@ Class CGSpaceProxy extends CGSpaceProxyBase {
    * @return array
    * The result array with returned data from API
    */
-  public function getPagedItemsByQuery(string $collection='', string $searchQuery='', int $page=0, array $result=[]):array {
+  public function getPagedItemsByQuery(string $collection = '', string $searchQuery = '', int $page = 0, array $result = [], ?int $expectedTotal = NULL): array {
+    return array_merge($result, $this->discoverPage($collection, $searchQuery, $page, $expectedTotal)['uuids']);
+  }
 
-    $query = [
-      "query" => [
-        "dsoType" => "item",
-        "size" => \Drupal::config('cgspace_importer.settings.general')->get('page_size'),
-        "page" => $page
-      ]
-    ];
-    if(!empty($collection)) {
-      $query["query"] += ["scope" => $collection];
+  /**
+   * Returns only the identities needed for this page and its advertised total.
+   */
+  public function discoverPage(string $collection, string $query, int $page, ?int $expectedTotal): array {
+    $size = (int) $this->configuration->get('page_size');
+    $result = $this->searchPage($collection, $query, $page, $size);
+    $total = $result['page']['totalElements'];
+    if ($expectedTotal !== NULL && $total !== $expectedTotal) {
+      throw new \UnexpectedValueException("CGSpace search total changed while reading page $page.");
     }
-    if(!empty($searchQuery)) {
-      $query["query"] += ["query" => $searchQuery];
-    }
-
-    $url = Url::fromUri("$this->endpoint/server/api/discover/search/objects", $query);
-
-    $items = $this->getJsonData($url->toString());
-
-    foreach ($items['_embedded']['searchResult']['_embedded']['objects'] as $item) {
-      if(isset($item['_embedded']['indexableObject']['uuid'])) {
-        $result[] = $item['_embedded']['indexableObject']['uuid'];
+    $uuids = [];
+    $invalid = [];
+    foreach ($result['_embedded']['objects'] ?? [] as $offset => $object) {
+      $uuid = $object['_embedded']['indexableObject']['uuid'] ?? NULL;
+      if (is_string($uuid) && Uuid::isValid(strtolower($uuid))) {
+        $uuids[] = $uuid;
+      }
+      else {
+        $invalid[] = $offset + 1;
       }
     }
-
-    return $result;
+    return ['uuids' => $uuids, 'total' => $total, 'invalid' => $invalid];
   }
 
   /**
@@ -242,25 +243,26 @@ Class CGSpaceProxy extends CGSpaceProxyBase {
    * @return array
    * The full data structure returned from the CGSpace API in a PHP array
    */
-  public function getItem(string $item):array
-  {
-    $result = [];
+  public function getItem(string $item): array {
     try {
-      $result = $this->getJsonData("$this->endpoint/server/api/core/items/$item?embed=bundles/bitstreams,owningCollection,mappedCollections/parentCommunity");
-      $result = $this->getItemBitstreams($result);
-      $result = $this->getItemCollectionsAndCommunities($result);
+      return $this->itemDetail($item);
     }
     catch (\Exception $ex) {
-      $this->logger->error(
-        t("Error getting item @item: @message", [
-            "@message" => $ex->getMessage(),
-            "@collection" => $item
-          ]
-        )
-      );
+      $this->logger->error('Error getting item @item: @message', [
+        '@item' => $item,
+        '@message' => $ex->getMessage(),
+      ]);
     }
+    return [];
+  }
 
-    return $result;
+  /** Read details, preserving the cause of a failed batch request. */
+  public function itemDetail(string $item): array {
+    $data = $this->getJsonData("$this->endpoint/server/api/core/items/$item?embed=bundles/bitstreams,owningCollection,mappedCollections/parentCommunity");
+    if (!$data) {
+      throw new \UnexpectedValueException('Empty CGSpace item detail.');
+    }
+    return $this->getItemCollectionsAndCommunities($this->getItemBitstreams($data));
   }
 
   /**
@@ -269,30 +271,131 @@ Class CGSpaceProxy extends CGSpaceProxyBase {
    * @return array
    * The array of items loaded from the sitemap index
    */
-  public function getItemsFromSitemap():array {
-    $result = [];
+  public function getItemsFromSitemap(): array {
+    return iterator_to_array($this->sitemapItems(), FALSE);
+  }
 
+  /**
+   * Yields item UUIDs in source order, including occurrences on multiple pages.
+   */
+  public function sitemapItems(?callable $onDocument = NULL, ?callable $onError = NULL): \Generator {
+    $document = 0;
+    $index = "$this->endpoint/sitemap_index.xml";
     try {
-      $sitemap_index = $this->getXMLData("$this->endpoint/sitemap_index.xml");
-
-      foreach($sitemap_index as $sitemap_page) {
-
-        $sitemap = $this->getXMLData((string) $sitemap_page->loc);
-        foreach($sitemap as $sitemap_item) {
-          if (preg_match('#/items/([0-9a-f\-]+)$#i', (string) $sitemap_item->loc, $matches)) {
-            $result[] = $matches[1];
+      foreach ($this->sitemapLocations($index, 'sitemapindex', 'sitemap') as $page) {
+        if ($onDocument !== NULL) {
+          $onDocument(++$document);
+        }
+        try {
+          foreach ($this->sitemapLocations($page, 'urlset', 'url') as $location) {
+            $path = rtrim((string) parse_url($location, PHP_URL_PATH), '/');
+            if (preg_match('~/items(?:/([^/]+))?$~i', $path, $matches)) {
+              if (!Uuid::isValid(strtolower($matches[1] ?? ''))) {
+                $error = new \UnexpectedValueException('A CGSpace sitemap item has an invalid UUID.');
+                if (!$onError) {
+                  throw $error;
+                }
+                $onError($page, $error);
+                continue;
+              }
+              yield $matches[1];
+            }
           }
         }
+        catch (\GuzzleHttp\Exception\GuzzleException | \UnexpectedValueException $error) {
+          if (!$onError) {
+            throw $error;
+          }
+          $onError($page, $error);
+        }
       }
-    } catch (\Exception $ex) {
-      $this->logger->error(
-        t("Error getting items @from sitemap: @message", [
-            "@message" => $ex->getMessage(),
-          ]
-        )
-      );
     }
-    return $result;
+    catch (\GuzzleHttp\Exception\GuzzleException | \UnexpectedValueException $error) {
+      if (!$onError) {
+        throw $error;
+      }
+      $onError($index, $error);
+    }
+  }
+
+  /**
+   * Yields locations from a complete sitemap index or URL set.
+   */
+  private function sitemapLocations(string $url, string $root, string $entryName): \Generator {
+    $path = tempnam(sys_get_temp_dir(), 'cgspace-xml-');
+    if ($path === FALSE) {
+      throw new \RuntimeException('Cannot spool the CGSpace sitemap.');
+    }
+    // Buffer validated locations on disk for large documents. A malformed
+    // closing entry must not publish earlier entries from the same document.
+    $locations = new \SplTempFileObject();
+    $reader = new \XMLReader();
+    $previous = libxml_use_internal_errors(TRUE);
+    try {
+      $this->request($url, ['sink' => $path]);
+      libxml_clear_errors();
+      if (!$reader->open($path, NULL, LIBXML_NONET)) {
+        throw new \UnexpectedValueException("Cannot read CGSpace $root.");
+      }
+      $namespace = NULL;
+      $complete = FALSE;
+      $location = NULL;
+      while ($reader->read()) {
+        $type = $reader->nodeType;
+        if ($type === \XMLReader::DOC_TYPE) {
+          throw new \UnexpectedValueException("Unexpected document type in CGSpace $root.");
+        }
+        if ($type === \XMLReader::ELEMENT && $reader->depth === 0) {
+          $namespace = $reader->namespaceURI;
+          if ($reader->localName !== $root || !in_array($namespace, ['', 'http://www.sitemaps.org/schemas/sitemap/0.9'], TRUE)) {
+            throw new \UnexpectedValueException("Expected a CGSpace $root document.");
+          }
+          $complete = $reader->isEmptyElement;
+        }
+        elseif ($type === \XMLReader::ELEMENT && $reader->depth === 1) {
+          if ($reader->localName !== $entryName || $reader->namespaceURI !== $namespace || $reader->isEmptyElement) {
+            throw new \UnexpectedValueException("Invalid entry in CGSpace $root.");
+          }
+          $location = NULL;
+        }
+        elseif ($type === \XMLReader::ELEMENT && $reader->depth === 2 && $reader->localName === 'loc' && $reader->namespaceURI === $namespace) {
+          if ($location !== NULL) {
+            throw new \UnexpectedValueException("Duplicate location in CGSpace $root.");
+          }
+          $location = trim($reader->readString());
+        }
+        elseif ($type === \XMLReader::END_ELEMENT && $reader->depth === 1) {
+          if (!$location || preg_match('/[\x00-\x20]/', $location) || !parse_url($location, PHP_URL_HOST)) {
+            throw new \UnexpectedValueException("Invalid location in CGSpace $root.");
+          }
+          if ($locations->fwrite($location . "\n") !== strlen($location) + 1) {
+            throw new \RuntimeException('Cannot spool CGSpace sitemap locations.');
+          }
+        }
+        elseif ($type === \XMLReader::END_ELEMENT && $reader->depth === 0) {
+          $complete = TRUE;
+        }
+        elseif ($reader->depth === 1 && in_array($type, [\XMLReader::TEXT, \XMLReader::CDATA], TRUE) && trim($reader->value) !== '') {
+          throw new \UnexpectedValueException("Unexpected content in CGSpace $root.");
+        }
+      }
+      if (!$complete || libxml_get_last_error() !== FALSE) {
+        throw new \UnexpectedValueException("Incomplete CGSpace $root document.");
+      }
+    }
+    finally {
+      $reader->close();
+      libxml_clear_errors();
+      libxml_use_internal_errors($previous);
+      unlink($path);
+    }
+    $locations->rewind();
+    while (!$locations->eof()) {
+      $location = rtrim($locations->fgets(), "\n");
+      if ($location !== '') {
+        yield $location;
+      }
+    }
   }
 
   /**

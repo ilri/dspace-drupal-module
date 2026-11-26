@@ -4,7 +4,7 @@ cgspace_importer:
     _controller: '\Drupal\system\Controller\SystemController::systemAdminMenuBlockPage'
     _title: 'CGSpace'
   requirements:
-    _permission: 'administer webform donation settings'
+    _permission: 'administer cgspace'
 cgspace_importer.settings_general:
   path: '/admin/config/cgspace/settings/general'
   defaults:
@@ -39,4 +39,4 @@ cgspace_importer.sync:
     _form: '\Drupal\cgspace_importer\Form\CGSpaceSyncForm'
     _title: 'Sync Publications from CGSpace'
   requirements:
-    _permission: 'administer cgspace'
+    _permission: 'administer cgspace+sync content from CGSpace'

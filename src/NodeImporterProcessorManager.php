@@ -50,7 +50,7 @@ class NodeImporterProcessorManager extends DefaultPluginManager {
    *   The configuration object factory.
    */
   public function __construct(\Traversable $namespaces, CacheBackendInterface $cache_backend, ModuleHandlerInterface $module_handler, ConfigFactoryInterface $config_factory, EntityTypeManagerInterface $entity_type_manager) {
-    parent::__construct('Plugin/NodeImporterProcessors', $namespaces, $module_handler, 'Drupal\cgspace_importer\NodeImporterProcessorInterface', 'Drupal\cgspace_importer\Annotation\NodeImporterProcessor');
+    parent::__construct('Plugin/NodeImporterProcessors', $namespaces, $module_handler, NodeImporterProcessorInterface::class, Attribute\NodeImporterProcessor::class, Annotation\NodeImporterProcessor::class);
     $this->configFactory = $config_factory;
     $this->entityTypeManager = $entity_type_manager;
 

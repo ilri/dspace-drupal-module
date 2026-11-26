@@ -2,8 +2,12 @@
 
 namespace Drupal\cgspace_importer\Plugin\NodeImporterProcessors;
 
+use Drupal\cgspace_importer\Attribute\NodeImporterProcessor;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+
 
 use Drupal\cgspace_importer\BaseProcessor;
+use Drupal\cgspace_importer\CGSpaceRequest;
 use Drupal\Core\File\FileExists;
 use Drupal\file\FileRepository;
 use Drupal\Core\File\FileSystem;
@@ -12,13 +16,11 @@ use GuzzleHttp\Client;
 use Drupal\Core\File\FileSystemInterface;
 use Drupal\file\FileInterface;
 
-/**
- * @NodeImporterProcessor(
- *   id = "cgspace_processor_image",
- *   label = @Translation("Image Processor"),
- *   description = @Translation("Provides Image processor for CGSpace Importer plugin"),
- *   )
- */
+#[NodeImporterProcessor(
+  id: 'cgspace_processor_image',
+  label: new TranslatableMarkup('Image Processor'),
+  description: new TranslatableMarkup('Provides Image processor for CGSpace Importer plugin'),
+)]
 class ImageProcessor extends BaseProcessor implements NodeImporterProcessorInterface {
 
 
@@ -92,10 +94,12 @@ class ImageProcessor extends BaseProcessor implements NodeImporterProcessorInter
         }
 
       } catch (\Exception $ex) {
-        $this->logger->error(
-          t("Error saving Cover file: @message",
-            ['@message' => $ex->getMessage()]
-          ));
+        if (isset($this->configuration['on_thumbnail_error'])) {
+          ($this->configuration['on_thumbnail_error'])($source_value['uri'], $ex);
+        }
+        else {
+          $this->logger->error('Error saving Cover file: @message', ['@message' => $ex->getMessage()]);
+        }
       }
 
     }
@@ -115,32 +119,15 @@ class ImageProcessor extends BaseProcessor implements NodeImporterProcessorInter
    */
   private function getImage($destination, $remote_url): mixed {
 
-    try {
-      $data = $this->httpClient->get($remote_url)->getBody();
-
-      //check if destination path is larger than admitted field length
-      if(!$this->isValidUri($destination)) {
-        //truncate filename to fit database specifications
-        $destination = $this->truncateUri($destination);
-      }
-
-      $file = $this->fileRepository->writeData($data, $destination, FileExists::Replace);
-
-      if (!$file) {
-        throw new \RuntimeException("Unable to download Cover file to $destination");
-      }
-
-      return $file;
-
+    $data = CGSpaceRequest::get($this->httpClient, $remote_url)->getBody();
+    if (!$this->isValidUri($destination)) {
+      $destination = $this->truncateUri($destination);
     }
-    catch (\Exception $ex) {
-      $this->logger->error(
-        t("Error saving Cover file: @message",
-          ['@message' => $ex->getMessage()]
-        ));
+    $file = $this->fileRepository->writeData($data, $destination, FileExists::Replace);
+    if (!$file) {
+      throw new \RuntimeException('Unable to save the downloaded thumbnail.');
     }
-
-    return [];
+    return $file;
   }
 
   /**
@@ -151,7 +138,7 @@ class ImageProcessor extends BaseProcessor implements NodeImporterProcessorInter
    * true if is valid false otherwise
    */
   private function isValidUri($uri):bool {
-    return (strlen($uri) < self::MAX_FILENAME_LENGTH);
+    return strlen($uri) <= self::MAX_FILENAME_LENGTH;
   }
 
   /**
@@ -171,20 +158,18 @@ class ImageProcessor extends BaseProcessor implements NodeImporterProcessorInter
         ]
       ));
 
-    $local_scheme = parse_url($uri, PHP_URL_SCHEME).'://';
-    $local_host = parse_url($uri, PHP_URL_HOST);
-    $local_path = parse_url($uri, PHP_URL_PATH);
-
-    $extension = pathinfo($local_path, PATHINFO_EXTENSION);
-    $directory = pathinfo($local_path,PATHINFO_DIRNAME);
-    $base_name = pathinfo($local_path, PATHINFO_BASENAME);
-
-    $filename_length = self::MAX_FILENAME_LENGTH - strlen($local_scheme) - strlen($local_host) - strlen($directory) - ($extension ? strlen('.' . $extension) : 0);
-    $shortened_filename = substr($base_name, 0, $filename_length);
-
-    $return = $local_scheme.$local_host.$directory.$shortened_filename . ($extension ? '.' . $extension : '');
-
-    return $return;
+    $directory = substr($uri, 0, strrpos($uri, '/') + 1);
+    $extension = pathinfo($uri, PATHINFO_EXTENSION);
+    $suffix = $extension === '' ? '' : '.' . $extension;
+    $available = self::MAX_FILENAME_LENGTH - strlen($directory) - strlen($suffix);
+    if ($available < 1) {
+      throw new \LengthException('The configured file directory and extension exceed the URI length limit.');
+    }
+    $name = mb_strcut(pathinfo($uri, PATHINFO_FILENAME), 0, $available, 'UTF-8');
+    if ($name === '') {
+      throw new \LengthException('The configured file directory leaves no room for the filename.');
+    }
+    return $directory . $name . $suffix;
   }
 
 }

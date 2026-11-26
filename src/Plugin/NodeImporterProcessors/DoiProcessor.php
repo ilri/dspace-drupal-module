@@ -2,16 +2,17 @@
 
 namespace Drupal\cgspace_importer\Plugin\NodeImporterProcessors;
 
+use Drupal\cgspace_importer\Attribute\NodeImporterProcessor;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+
 use Drupal\cgspace_importer\BaseProcessor;
 use Drupal\cgspace_importer\NodeImporterProcessorInterface;
 
-/**
- * @NodeImporterProcessor(
- *   id = "cgspace_processor_doi",
- *   label = @Translation("Doi Processor"),
- *   description = @Translation("Provides DOI processor for CGSpace Importer plugin"),
- *   )
- */
+#[NodeImporterProcessor(
+  id: 'cgspace_processor_doi',
+  label: new TranslatableMarkup('Doi Processor'),
+  description: new TranslatableMarkup('Provides DOI processor for CGSpace Importer plugin'),
+)]
 class DoiProcessor extends BaseProcessor implements NodeImporterProcessorInterface {
 
   /**

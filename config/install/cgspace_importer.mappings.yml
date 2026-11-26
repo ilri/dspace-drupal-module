@@ -13,6 +13,8 @@ mappings:
   -
     source: dc.contributor.author
     target: field_cg_authors
+    process:
+      plugin: metadata_values
   -
     source: dcterms.abstract
     target: body

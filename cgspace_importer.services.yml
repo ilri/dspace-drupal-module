@@ -1,4 +1,12 @@
 services:
+  cgspace_importer.http_deadline:
+    class: Drupal\cgspace_importer\CGSpaceRequest
+    tags:
+      - { name: http_client_middleware }
+  Drupal\cgspace_importer\ImportBatch:
+    arguments: ['@config.factory', '@logger.factory']
+  Drupal\cgspace_importer\InventoryCleanup:
+    arguments: ['@database', '@datetime.time']
   plugin.manager.cgspace_importer.processors:
     class: Drupal\cgspace_importer\NodeImporterProcessorManager
     arguments: [ '@container.namespaces', '@cache.discovery', '@module_handler', '@config.factory', '@entity_type.manager' ]

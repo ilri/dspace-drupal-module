@@ -1,0 +1,5 @@
+services:
+  cgspace_lab.transport:
+    class: Drupal\cgspace_lab\Transport
+    tags:
+      - { name: http_client_middleware }

@@ -1,0 +1,8 @@
+<?php
+
+/**
+ * Implements hook_cgspace_importer_processors_info_alter().
+ */
+function cgspace_extension_test_cgspace_importer_processors_info_alter(array &$definitions): void {
+  $definitions['cgspace_processor_consumer']['title_prefix'] = 'Consumer ';
+}

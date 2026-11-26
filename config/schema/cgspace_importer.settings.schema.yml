@@ -1,0 +1,47 @@
+cgspace_importer.settings.general:
+  type: config_object
+  label: 'CGSpace importer settings'
+  mapping:
+    endpoint:
+      type: uri
+      label: 'CGSpace endpoint'
+    importer:
+      type: string
+      label: 'Importer ID'
+    page_size:
+      type: integer
+      label: 'Search page size'
+    node_chunk_size:
+      type: integer
+      label: 'Nodes per batch operation'
+    debug:
+      type: boolean
+      label: 'Log request timings'
+
+cgspace_importer.settings.communities:
+  type: sequence
+  label: 'CGSpace communities by UUID'
+  sequence:
+    type: string
+    label: 'Community name'
+
+cgspace_importer.settings.collections:
+  type: sequence
+  label: 'Selected collections by community UUID'
+  sequence:
+    type: sequence
+    label: 'Selected collections'
+    sequence:
+      type: uuid
+      label: 'Collection UUID'
+
+cgspace_importer.settings.processors.*:
+  type: config_object
+  label: 'Taxonomy processor settings'
+  mapping:
+    vocabulary:
+      type: string
+      label: 'Vocabulary ID'
+    create:
+      type: integer
+      label: 'Create a vocabulary'

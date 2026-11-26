@@ -1,3 +1,32 @@
+# Version 2.0.0
+• Require Drupal 10.3 or later in the 10.x series, or Drupal 11, with XMLReader and Country 2.1 or later in the 2.x series. Sites upgrading from 1.x must run drush updatedb.
+• Show Drush progress during inventory collection and publication processing, with cumulative fetch and processing times. Limit each CGSpace request to 120 seconds and extend the parent MySQL session timeout for long-running commands.
+• Continue create and update across failed Discover pages, collections, sitemap documents and item requests. Report each issue with its location and action in Drush and Drupal logs. Sync shows the report ID. Install the temporary report table with drush updatedb.
+• Return Drush status 1 for incomplete runs. Partial updates with usable results advance their checkpoint and print a dated recovery command. Incomplete new collection histories remain pending. Uncertain deletion inventories or absence checks prevent all deletions.
+• Add drush cgspace_importer:purge (alias cgspace-purge) to clean up temporary inventories after 24 hours without a heartbeat. Use --dry-run to preview eligibility. The report counts removed batches, inventories, work rows, queue jobs and logical payload bytes.
+• Discover the importer commands and aliases on Drush 12.5 and 13. Use PHP attributes for bundled processors while retaining consumer annotation discovery and the existing alter hook.
+• Install the publication body field and optional form display on a minimal Drupal 11 site.
+• Stream the sitemap, page Discover and keep the ordered work inventory in dedicated SQL tables. Look up publications by UUID in blocks and release completed details and request-local entity caches.
+• Release the cache tag checksum service’s request-local history after a committed block. This bounds worker memory on Drupal 11 while preserving revision and entity cache invalidations.
+• Compare global sitemap and Discover totals. Verify every globally missing deletion candidate before the first deletion. Preserve publications with any surviving UUID.
+• On success, record the start of the batch as the next incremental checkpoint so publications modified during the import are read again.
+• Retry serial CGSpace requests when a temporary 429 or 503 response supplies Retry-After. A failed thumbnail is logged. The publication is saved and a successful batch advances its checkpoint.
+• Add isolated upgrade and replay benchmarks, including Drush worker memory, data fingerprints and recovery after interruption.
+• Fixed a bug that deleted publications still present in CGSpace when another UUID in the same batch was missing.
+• Restricted deletion to published nodes of the configured content type.
+• Abort deletion if a collection search or sitemap is unavailable, malformed or incomplete. Verify all selected collections and their distinct UUID counts before deleting any publication.
+• Preserve the synchronization checkpoint after an unusable source or local node save failure. Interpret date arguments from midnight UTC and store checkpoints using a 24-hour UTC clock.
+• Direct administrators to drush cgspace_importer:create for the first import of selected collections and to drush cgspace_importer:create --all for a global import. Require a successful run and a start date before enabling web updates.
+• Remove the global checkbox from Sync CGSpace. Use the saved collections for web updates and search all CGSpace when no communities are selected. Block Sync when selected communities have no collections. Retire the full_imported flag.
+• Web updates include the full history of newly selected collections awaiting import. Other selected collections use the Since date.
+• Remove pending collections covered by a successful collection-based create so the next web sync can update them incrementally.
+• Count successful node writes, individual deletions and existing publications skipped during sitemap creation.
+• Report publications whose detail has a missing or blank UUID. Skip the rejected identity and preserve any existing node.
+• Save each external author in CGSpace order, including repeated names. Update existing publications on their next import and preserve customized author mappings during the module update.
+• Read nested PDF links and optional titles, handle empty metadata lists, use the configured enabled text format and honor the option to reuse existing taxonomy terms only.
+• Keep long thumbnail filenames inside the configured directory after token replacement.
+• Grant access to the settings overview and synchronization page using the module permissions. Preserve checked collections awaiting import across form saves and remove deselected collections from the queue.
+• Add configuration schema for field mappings and importer settings. Remove the module’s synchronization state on uninstall.
 # Version 1.2.5
 • Improved the way how thumbnails are crawled and downloaded
 # Version 1.2.4
